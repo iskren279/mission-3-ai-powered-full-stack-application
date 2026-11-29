@@ -17,17 +17,17 @@ const router = express.Router();
 // Start a new interview
 router.post("/start", (req, res) => {
   try {
-    const { jobTitle } = req.body;
+    const { jobTitle } = req.body || {};
 
-    if (!jobTitle) {
+    if (!jobTitle || !jobTitle.trim()) {
       return res.status(400).json({
         error: "Job title is required.",
       });
     }
 
-    const sessionId = createSession(jobTitle);
+    const sessionId = createSession(jobTitle.trim());
 
-    res.json({
+    return res.json({
       sessionId,
       questionNumber: 1,
       question: "Tell me about yourself",
@@ -35,19 +35,21 @@ router.post("/start", (req, res) => {
   } catch (error) {
     console.error("Start interview error:", error);
 
-    res.status(500).json({
+    return res.status(500).json({
       error: "Failed to start interview.",
     });
   }
 });
 
-// Submit an answer and get the next question or final feedback
+// Submit an answer
 router.post("/:sessionId/answer", async (req, res) => {
   try {
     const { sessionId } = req.params;
     const { answer } = req.body || {};
 
-    if (!answer) {
+    console.log("Received answer for session:", sessionId);
+
+    if (!answer || !answer.trim()) {
       return res.status(400).json({
         error: "Answer is required.",
       });
@@ -56,17 +58,20 @@ router.post("/:sessionId/answer", async (req, res) => {
     const session = getSession(sessionId);
 
     if (!session) {
+      console.error("Interview session not found:", sessionId);
+
       return res.status(404).json({
-        error: "Interview session not found.",
+        error: "Interview session not found. Please start a new interview.",
       });
     }
 
     // Save candidate answer
-    addConversationMessage(sessionId, "candidate", answer);
+    addConversationMessage(sessionId, "candidate", answer.trim());
 
-    // If Question 6 has just been answered,
-    // generate final feedback.
+    // Generate final feedback after question 7 is answered
     if (session.questionCount >= 7) {
+      console.log("Generating final interview feedback...");
+
       const feedback = await generateInterviewFeedback(
         session.jobTitle,
         session.conversation,
@@ -75,15 +80,21 @@ router.post("/:sessionId/answer", async (req, res) => {
       return res.json({
         completed: true,
         questionNumber: session.questionCount,
-        feedback: feedback,
+        feedback,
       });
     }
 
     // Generate next question
+    console.log("Generating next interview question...");
+
     const nextQuestion = await generateInterviewQuestion(
       session.jobTitle,
       session.conversation,
     );
+
+    if (!nextQuestion) {
+      throw new Error("Gemini returned an empty interview question.");
+    }
 
     // Save AI question
     addConversationMessage(sessionId, "interviewer", nextQuestion);
@@ -91,7 +102,9 @@ router.post("/:sessionId/answer", async (req, res) => {
     // Increase question number
     incrementQuestionCount(sessionId);
 
-    res.json({
+    console.log("Next question generated:", session.questionCount);
+
+    return res.json({
       completed: false,
       questionNumber: session.questionCount,
       question: nextQuestion,
@@ -99,8 +112,9 @@ router.post("/:sessionId/answer", async (req, res) => {
   } catch (error) {
     console.error("Interview answer error:", error);
 
-    res.status(500).json({
+    return res.status(500).json({
       error: "Failed to process interview answer.",
+      details: error.message,
     });
   }
 });

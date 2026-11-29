@@ -1,7 +1,9 @@
+const { randomUUID } = require("crypto");
+
 const sessions = new Map();
 
 function createSession(jobTitle) {
-  const sessionId = Date.now().toString();
+  const sessionId = randomUUID();
 
   sessions.set(sessionId, {
     jobTitle,
@@ -14,17 +16,25 @@ function createSession(jobTitle) {
     ],
   });
 
+  console.log("New interview session created:", sessionId);
+
   return sessionId;
 }
 
 function getSession(sessionId) {
-  return sessions.get(sessionId);
+  const session = sessions.get(sessionId);
+
+  console.log("Checking interview session:", sessionId);
+  console.log("Session found:", Boolean(session));
+
+  return session;
 }
 
 function addConversationMessage(sessionId, role, content) {
   const session = sessions.get(sessionId);
 
   if (!session) {
+    console.error("Cannot add message. Session not found:", sessionId);
     return false;
   }
 
@@ -40,6 +50,7 @@ function incrementQuestionCount(sessionId) {
   const session = sessions.get(sessionId);
 
   if (!session) {
+    console.error("Cannot increment count. Session not found:", sessionId);
     return false;
   }
 

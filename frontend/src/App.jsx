@@ -10,109 +10,155 @@ import API_URL from "./config";
 import "./App.css";
 
 function App() {
-	const [jobTitle, setJobTitle] = useState("");
+  const [jobTitle, setJobTitle] = useState("");
+  const [sessionId, setSessionId] = useState("");
+  const [messages, setMessages] = useState([]);
+  const [answer, setAnswer] = useState("");
+  const [feedback, setFeedback] = useState("");
+  const [interviewComplete, setInterviewComplete] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState("");
 
-	const [sessionId, setSessionId] = useState("");
+  const handleStartInterview = async (event) => {
+    event.preventDefault();
 
-	const [messages, setMessages] = useState([]);
+    if (!jobTitle.trim()) {
+      setError("Please enter a job title.");
+      return;
+    }
 
-	const [answer, setAnswer] = useState("");
+    setError("");
+    setIsSubmitting(true);
 
-	const [feedback, setFeedback] = useState("");
+    try {
+      const response = await fetch(`${API_URL}/start`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          jobTitle: jobTitle.trim(),
+        }),
+      });
 
-	const [interviewComplete, setInterviewComplete] = useState(false);
+      const data = await response.json();
 
-	const handleStartInterview = async (event) => {
-		event.preventDefault();
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to start interview.");
+      }
 
-		const response = await fetch(`${API_URL}/start`, {
-			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-			},
-			body: JSON.stringify({
-				jobTitle,
-			}),
-		});
+      setSessionId(data.sessionId);
 
-		const data = await response.json();
+      setMessages([
+        {
+          role: "interviewer",
+          content: data.question,
+        },
+      ]);
 
-		setSessionId(data.sessionId);
+      setAnswer("");
+      setFeedback("");
+      setInterviewComplete(false);
+    } catch (error) {
+      console.error("Start interview error:", error);
+      setError(error.message || "Unable to start interview.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
-		setMessages([
-			{
-				role: "interviewer",
-				content: data.question,
-			},
-		]);
-	};
+  const handleAnswerSubmit = async (event) => {
+    event.preventDefault();
 
-	const handleAnswerSubmit = async (event) => {
-		event.preventDefault();
+    const submittedAnswer = answer.trim();
 
-		// Capture the answer before clearing the input
-		const submittedAnswer = answer;
+    if (!submittedAnswer || !sessionId || isSubmitting) {
+      return;
+    }
 
-		// Add the answer to the conversation
-		setMessages((currentMessages) => [
-			...currentMessages,
-			{
-				role: "candidate",
-				content: submittedAnswer,
-			},
-		]);
+    setError("");
+    setIsSubmitting(true);
 
-		// Clear the input
-		setAnswer("");
+    try {
+      const response = await fetch(`${API_URL}/${sessionId}/answer`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          answer: submittedAnswer,
+        }),
+      });
 
-		// Send the captured answer to the backend
-		const response = await fetch(`${API_URL}/${sessionId}/answer`, {
-			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-			},
-			body: JSON.stringify({
-				answer: submittedAnswer,
-			}),
-		});
+      const data = await response.json();
 
-		const data = await response.json();
+      console.log("Interview response:", data);
 
-		console.log(data);
+      if (!response.ok) {
+        throw new Error(
+          data.error || `Request failed with status ${response.status}`,
+        );
+      }
 
-		if (data.completed) {
-			setFeedback(data.feedback);
-			setInterviewComplete(true);
-		} else {
-			setMessages((currentMessages) => [
-				...currentMessages,
-				{
-					role: "interviewer",
-					content: data.question,
-				},
-			]);
-		}
-	};
+      setMessages((currentMessages) => [
+        ...currentMessages,
+        {
+          role: "candidate",
+          content: submittedAnswer,
+        },
+      ]);
 
-	return (
-		<>
-			<JobTilte
-				jobTitle={jobTitle}
-				setJobTitle={setJobTitle}
-				onStartInterview={handleStartInterview}
-				interviewStarted={Boolean(sessionId)}
-			/>
-			<Conversation messages={messages} />
-			{!interviewComplete && (
-				<UserAnswer
-					answer={answer}
-					setAnswer={setAnswer}
-					onSubmitAnswer={handleAnswerSubmit}
-				/>
-			)}
-			{interviewComplete && <InterviewFeedback feedback={feedback} />}
-		</>
-	);
+      setAnswer("");
+
+      if (data.completed) {
+        setFeedback(data.feedback);
+        setInterviewComplete(true);
+      } else {
+        setMessages((currentMessages) => [
+          ...currentMessages,
+          {
+            role: "interviewer",
+            content: data.question,
+          },
+        ]);
+      }
+    } catch (error) {
+      console.error("Submit answer error:", error);
+      setError(error.message || "Unable to submit your answer.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <>
+      <JobTilte
+        jobTitle={jobTitle}
+        setJobTitle={setJobTitle}
+        onStartInterview={handleStartInterview}
+        interviewStarted={Boolean(sessionId)}
+      />
+
+      {error && (
+        <p className="error-message" role="alert">
+          {error}
+        </p>
+      )}
+
+      <Conversation messages={messages} />
+
+      {!interviewComplete && sessionId && (
+        <UserAnswer
+          answer={answer}
+          setAnswer={setAnswer}
+          onSubmitAnswer={handleAnswerSubmit}
+          isSubmitting={isSubmitting}
+        />
+      )}
+
+      {interviewComplete && <InterviewFeedback feedback={feedback} />}
+    </>
+  );
 }
 
 export default App;
