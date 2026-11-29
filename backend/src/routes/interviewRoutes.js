@@ -14,6 +14,16 @@ const {
 
 const router = express.Router();
 
+function isQuotaError(error) {
+  return (
+    error.status === 429 ||
+    error.code === 429 ||
+    error.status === "RESOURCE_EXHAUSTED" ||
+    error.message?.includes("RESOURCE_EXHAUSTED") ||
+    error.message?.includes("quota exceeded")
+  );
+}
+
 // Start a new interview
 router.post("/start", (req, res) => {
   try {
@@ -58,15 +68,25 @@ router.post("/:sessionId/answer", async (req, res) => {
     const session = getSession(sessionId);
 
     if (!session) {
-      console.error("Interview session not found:", sessionId);
-
       return res.status(404).json({
         error: "Interview session not found. Please start a new interview.",
       });
     }
 
-    // Save candidate answer
-    addConversationMessage(sessionId, "candidate", answer.trim());
+    const cleanAnswer = answer.trim();
+
+    // Avoid saving the same answer twice if the user retries
+    // after a temporary AI service failure.
+    const lastMessage = session.conversation[session.conversation.length - 1];
+
+    const answerAlreadySaved =
+      lastMessage &&
+      lastMessage.role === "candidate" &&
+      lastMessage.content === cleanAnswer;
+
+    if (!answerAlreadySaved) {
+      addConversationMessage(sessionId, "candidate", cleanAnswer);
+    }
 
     // Generate final feedback after question 7 is answered
     if (session.questionCount >= 7) {
@@ -96,10 +116,8 @@ router.post("/:sessionId/answer", async (req, res) => {
       throw new Error("Gemini returned an empty interview question.");
     }
 
-    // Save AI question
     addConversationMessage(sessionId, "interviewer", nextQuestion);
 
-    // Increase question number
     incrementQuestionCount(sessionId);
 
     console.log("Next question generated:", session.questionCount);
@@ -112,9 +130,16 @@ router.post("/:sessionId/answer", async (req, res) => {
   } catch (error) {
     console.error("Interview answer error:", error);
 
+    if (isQuotaError(error)) {
+      return res.status(429).json({
+        code: "AI_QUOTA_EXCEEDED",
+        error:
+          "The AI interview service has reached its current usage limit. Please try again after the quota resets.",
+      });
+    }
+
     return res.status(500).json({
       error: "Failed to process interview answer.",
-      details: error.message,
     });
   }
 });

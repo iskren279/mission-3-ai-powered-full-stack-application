@@ -1,19 +1,60 @@
-// show this
 const { GoogleGenAI } = require("@google/genai");
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
 });
 
-async function testGemini() {
-  const response = await ai.models.generateContent({
-    model: "gemini-3.6-flash",
-    contents: "Say hello and confirm that you are working.",
-  });
+// Use a lightweight model by default.
+// Both model names can be changed in Render environment variables.
+const PRIMARY_MODEL = process.env.GEMINI_MODEL || "gemini-3.1-flash-lite";
 
-  return response.text;
+const FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL;
+
+function isQuotaError(error) {
+  return (
+    error.status === 429 ||
+    error.code === 429 ||
+    error.status === "RESOURCE_EXHAUSTED" ||
+    error.message?.includes("RESOURCE_EXHAUSTED") ||
+    error.message?.includes("quota exceeded")
+  );
 }
-// show this
+
+async function generateContent(contents) {
+  try {
+    const response = await ai.models.generateContent({
+      model: PRIMARY_MODEL,
+      contents,
+    });
+
+    return response.text;
+  } catch (error) {
+    // Try a second model only if one has been configured.
+    if (
+      isQuotaError(error) &&
+      FALLBACK_MODEL &&
+      FALLBACK_MODEL !== PRIMARY_MODEL
+    ) {
+      console.warn(
+        `Quota reached for ${PRIMARY_MODEL}. Trying ${FALLBACK_MODEL}...`,
+      );
+
+      const response = await ai.models.generateContent({
+        model: FALLBACK_MODEL,
+        contents,
+      });
+
+      return response.text;
+    }
+
+    throw error;
+  }
+}
+
+async function testGemini() {
+  return generateContent("Say hello and confirm that you are working.");
+}
+
 async function generateInterviewQuestion(jobTitle, conversation) {
   const formattedConversation = conversation
     .map((message) => `${message.role}: ${message.content}`)
@@ -48,12 +89,7 @@ Rules:
 Return only the next interview question.
 `;
 
-  const response = await ai.models.generateContent({
-    model: "gemini-3.6-flash",
-    contents: prompt,
-  });
-
-  return response.text;
+  return generateContent(prompt);
 }
 
 async function generateInterviewFeedback(jobTitle, conversation) {
@@ -92,12 +128,7 @@ Base your feedback only on their interview answers.
 Return the feedback as clear, readable text.
 `;
 
-  const response = await ai.models.generateContent({
-    model: "gemini-3.6-flash",
-    contents: prompt,
-  });
-
-  return response.text;
+  return generateContent(prompt);
 }
 
 module.exports = {
